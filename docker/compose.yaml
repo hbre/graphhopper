@@ -1,0 +1,37 @@
+# GraphHopper with a persistent graph. Copy .env.example to .env to configure it, see docs/docker.md.
+services:
+  graphhopper:
+    image: ghcr.io/hbre/graphhopper:${GRAPHHOPPER_VERSION:-latest}
+    environment:
+      OSM_DATA_URL: ${OSM_DATA_URL:-}
+      JAVA_OPTS: ${JAVA_OPTS:--Xmx2g}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+      # External resources, disabled if empty
+      ELEVATION_PROVIDER: ${ELEVATION_PROVIDER:-}
+      BASEMAP_URL: ${BASEMAP_URL:-}
+      BASEMAP_TYPE: ${BASEMAP_TYPE:-raster}
+      BASEMAP_ATTRIBUTION: ${BASEMAP_ATTRIBUTION:-}
+      BASEMAP_EXTRA_ORIGINS: ${BASEMAP_EXTRA_ORIGINS:-}
+      GEOCODING_URL: ${GEOCODING_URL:-}
+      GEOCODING_API_KEY: ${GEOCODING_API_KEY:-}
+      POI_SEARCH: ${POI_SEARCH:-false}
+    volumes:
+      - graphhopper-data:/data
+      # Your own config, see "Configuration" in docs/docker.md
+      # - ./config.yml:/graphhopper/config.yml:ro
+    ports:
+      # Only this host. Put a reverse proxy in front for other clients.
+      - 127.0.0.1:${HTTP_PORT:-8989}:8989
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  graphhopper-data:
