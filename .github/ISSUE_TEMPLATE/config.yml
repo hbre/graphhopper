@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Bug in GraphHopper
+    url: https://github.com/graphhopper/graphhopper/issues
+    about: Everything which is not specific to the Docker images belongs to the original project.
   - name: GraphHopper Forum
     url: https://discuss.graphhopper.com/c/graphhopper
-    about: Please ask and answer questions here.
-  - name: GraphHopper Security Bug Reporting
-    url: https://www.graphhopper.com/contact-form/
-    about: Please report security vulnerabilities here.
+    about: Please ask questions about GraphHopper here.
+  - name: Security vulnerability in the Docker images
+    url: https://github.com/hbre/graphhopper/security/advisories/new
+    about: Please report vulnerabilities privately.
