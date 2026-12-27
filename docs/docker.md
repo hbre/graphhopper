@@ -7,12 +7,13 @@ By default, nothing external is requested. The browser only connects to your ser
 | Tag | Content |
 | --- | --- |
 | `latest`, `11`, `11.1` | Newest release of GraphHopper, its major version, and exactly this version |
+| `11.1-20261227` | The release as built on this date (UTC), not changed by later rebuilds |
 | `edge` | Development version, follows the `master` branch of upstream |
 | `sha-<commit>` | One build of `edge` |
 
 `latest`, `edge` and the tags of the newest release are rebuilt every Monday with updates of Java and Ubuntu, and only published if the tests succeed. Older versions stay available, but are no longer rebuilt.
 
-A graph can usually not be used by another version. Pin at least the major version in production, and see [Updating](#updating).
+A graph can usually not be used by another version. Pin at least the major version in production, and see [Updating](#updating). To decide yourself when to update, pin a tag with a date. It does not get updates of Java and Ubuntu.
 
 ## Quick start
 

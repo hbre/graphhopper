@@ -1,5 +1,6 @@
 # Builds, tests and publishes ghcr.io/<owner>/graphhopper for amd64 and arm64:
-#   release: the newest release of upstream, -> :11.1, :11 and :latest
+#   release: the newest release of upstream, -> :11.1, :11 and :latest,
+#            and :11.1-<date>, which is not changed by later rebuilds
 #   edge:    this branch, which follows upstream master -> :edge and :sha-<commit>
 # Pull requests only build and test. Nothing is published unless all four builds pass the tests.
 # Optional: with the repo variable DOCKERHUB_IMAGE (e.g. user/graphhopper) and the secrets
@@ -225,6 +226,7 @@ jobs:
             type=raw,value=${{ env.VERSION }},enable=${{ matrix.channel == 'release' }},priority=900
             type=raw,value=${{ needs.release.outputs.major }},enable=${{ matrix.channel == 'release' }}
             type=raw,value=latest,enable=${{ matrix.channel == 'release' }},priority=100
+            type=raw,value=${{ env.VERSION }}-{{date 'YYYYMMDD' tz='UTC'}},enable=${{ matrix.channel == 'release' }},priority=50
             type=raw,value=edge,enable=${{ matrix.channel == 'edge' }},priority=900
             type=sha,enable=${{ matrix.channel == 'edge' }}
 
