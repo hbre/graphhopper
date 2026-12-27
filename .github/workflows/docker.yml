@@ -1,0 +1,249 @@
+# Builds, tests and publishes ghcr.io/<owner>/graphhopper for amd64 and arm64:
+#   release: the newest release of upstream, -> :11.1, :11 and :latest
+#   edge:    this branch, which follows upstream master -> :edge and :sha-<commit>
+# Pull requests only build and test. Nothing is published unless all four builds pass the tests.
+# Optional: with the repo variable DOCKERHUB_IMAGE (e.g. user/graphhopper) and the secrets
+# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN, the same tags are also pushed to Docker Hub.
+name: Docker images
+
+on:
+  push:
+    branches: [main]
+    # GraphHopper sources change with every upstream sync, docs do not matter for the image
+    paths-ignore: &ignored
+      - '**.md'
+      - docs/**
+      - docker/compose.yaml
+      - .github/dependabot.yml
+      - .github/scripts/**
+      - .github/workflows/ghcr-cleanup.yml
+      - .github/workflows/upstream-sync.yml
+  pull_request:
+    paths-ignore: *ignored
+  # Weekly rebuild, for new releases of GraphHopper and updates of Java and Ubuntu
+  schedule:
+    - cron: '11 4 * * 1'
+  workflow_dispatch: ~
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/graphhopper
+  UPSTREAM: graphhopper/graphhopper
+
+jobs:
+  release:
+    name: Find the newest release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+      major: ${{ steps.find.outputs.major }}
+    steps:
+      # The highest version, not the latest by date: that could be a fix for an older version
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(gh api --paginate "repos/$UPSTREAM/releases" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' |
+            grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)?$' | sort -V | tail -n 1)
+          echo "Newest release: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "major=${version%%.*}" >> "$GITHUB_OUTPUT"
+
+  # Each platform builds natively on its own runner and pushes by digest only.
+  # The merge job puts both digests under the tags.
+  build:
+    name: Build ${{ matrix.channel }} (${{ matrix.arch }})
+    needs: release
+    strategy:
+      matrix:
+        channel: [release, edge]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ matrix.channel == 'release' && needs.release.outputs.version || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: fork
+          persist-credentials: false
+
+      # The source to build, kept apart from the Docker files of this branch
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.channel == 'release' && env.UPSTREAM || github.repository }}
+          ref: ${{ matrix.channel == 'release' && format('refs/tags/{0}', env.VERSION) || github.sha }}
+          path: source
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.title=graphhopper
+            org.opencontainers.image.description=Unofficial community image of the GraphHopper routing engine with GraphHopper Maps
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ env.VERSION || 'edge' }}
+
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: source
+          file: fork/docker/Dockerfile
+          build-contexts: docker=fork/docker
+          build-args: GRAPHHOPPER_VERSION=${{ env.VERSION }}
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          load: true
+          tags: graphhopper:test
+          provenance: false
+          # The weekly build skips the layer cache, or the cached packages would be kept
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          cache-from: type=gha,scope=${{ matrix.channel }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.channel }}-${{ matrix.arch }},mode=max
+
+      - name: Smoke test
+        run: fork/docker/test/smoke-test.sh graphhopper:test source/core/files/andorra.osm.pbf "$VERSION"
+
+      # Chrome and Node.js are part of the amd64 runners
+      - name: Browser test
+        if: matrix.arch == 'amd64'
+        run: |
+          npm ci --prefix fork/docker/test
+          fork/docker/test/browser-test.sh graphhopper:test source/core/files/andorra.osm.pbf
+
+      # The same build from the cache, now with SBOM and provenance
+      - name: Push by digest
+        id: push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v7
+        with:
+          context: source
+          file: fork/docker/Dockerfile
+          build-contexts: docker=fork/docker
+          build-args: GRAPHHOPPER_VERSION=${{ env.VERSION }}
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.channel }}-${{ matrix.arch }}
+
+      - name: Export digest
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: digest-${{ matrix.channel }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Publish ${{ matrix.channel }}
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    needs: [release, build]
+    strategy:
+      matrix:
+        channel: [release, edge]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-${{ matrix.channel }}-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_IMAGE != ''
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          # An empty DOCKERHUB_IMAGE leaves only GHCR
+          images: |
+            ${{ env.IMAGE }}
+            ${{ env.DOCKERHUB_IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ env.VERSION }},enable=${{ matrix.channel == 'release' }},priority=900
+            type=raw,value=${{ needs.release.outputs.major }},enable=${{ matrix.channel == 'release' }}
+            type=raw,value=latest,enable=${{ matrix.channel == 'release' }},priority=100
+            type=raw,value=edge,enable=${{ matrix.channel == 'edge' }},priority=900
+            type=sha,enable=${{ matrix.channel == 'edge' }}
+
+      - name: Push tags to GHCR
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          # shellcheck disable=SC2046
+          docker buildx imagetools create \
+            $(jq -cr --arg p "$IMAGE:" '[.tags[] | select(startswith($p)) | "-t " + .] | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+
+      - name: Push tags to Docker Hub
+        if: env.DOCKERHUB_IMAGE != ''
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          # shellcheck disable=SC2046
+          docker buildx imagetools create \
+            $(jq -cr --arg p "$DOCKERHUB_IMAGE:" '[.tags[] | select(startswith($p)) | "-t " + .] | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+
+      - name: Inspect
+        run: docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
