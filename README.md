@@ -1,3 +1,12 @@
+> [!NOTE]
+> **This fork maintains unofficial community Docker images of GraphHopper, without external requests by default, optionally behind an HTTP proxy.**
+>
+> ```bash
+> docker pull ghcr.io/hbre/graphhopper:latest
+> ```
+>
+> Built for `linux/amd64` and `linux/arm64`, tested, and rebuilt weekly. Setup: [Docker docs](docs/docker.md). Issues with the images belong here, everything else about GraphHopper belongs to [upstream](https://github.com/graphhopper/graphhopper). The rest of this README is from upstream.
+
 # GraphHopper Routing Engine
 
 ![Build Status](https://github.com/graphhopper/graphhopper/actions/workflows/build.yml/badge.svg?branch=master)
