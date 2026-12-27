@@ -35,9 +35,13 @@ sed -E -i \
   -e "s/$tiles/static getInitialState(){const \1=window.adaptGraphHopperTiles(\2).find(/" \
   -e "s/$graph/routingGraphEnabled:window.graphHopperShowGraph,urbanDensityEnabled:!1/" "$bundle"
 
+# The Apache License requires a notice in modified files
+notice='Modified by https://github.com/hbre/graphhopper, see /licenses/README.md in the image'
+sed -i "1s|^|/*! $notice */|" "$bundle"
+
 mapfile -t pages < <(find . -name '*.html')
 for page in "${pages[@]}"; do
-  sed -i 's|<head>|<head><meta http-equiv="Content-Security-Policy" content="@CSP@"/><meta http-equiv="x-dns-prefetch-control" content="off"/>|' "$page"
+  sed -i 's|<head>|<head><meta http-equiv="Content-Security-Policy" content="@CSP@"/><meta http-equiv="x-dns-prefetch-control" content="off"/>|; $a <!-- '"$notice"' -->' "$page"
   if [ "$(grep -o '@CSP@' "$page" | wc -l)" != 1 ]; then
     echo "No <head> in $page" >&2
     exit 1

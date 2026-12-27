@@ -123,7 +123,7 @@ configure_maps() {
 
   cat >>"$target/config.js" <<CONFIG
 
-// Generated from the environment variables of the container
+// Modified by https://github.com/hbre/graphhopper: generated from the environment variables of the container
 config.geocodingApi = $(json "${GEOCODING_URL:+${GEOCODING_URL%/}/}");
 config.keys.graphhopper = $(json "$GEOCODING_API_KEY");
 config.defaultTiles = 'Map';
@@ -138,7 +138,10 @@ window.adaptGraphHopperTiles = tiles => {
             name: 'Map',
             type: basemap.type,
             url: basemap.type === 'raster' ? [basemap.url] : basemap.url,
-            attribution: basemap.attribution || osm,
+            // The routes are based on OpenStreetMap, so it has to be named with every background map
+            attribution: /openstreetmap/i.test(basemap.attribution)
+                ? basemap.attribution
+                : [osm, basemap.attribution].filter(Boolean).join(', '),
             maxZoom: 19,
         });
     return tiles;

@@ -91,7 +91,7 @@ try {
             },
         });
         assert.ok(external.some(entry => /^https:\/\/tiles\.test\/\d+\/\d+\/\d+\.png$/.test(entry)), 'no tiles');
-        assert.match(await page.locator('body').innerText(), /Test "tiles"/);
+        assert.match(await page.locator('body').innerText(), /OpenStreetMap\s+contributors, Test "tiles"/);
         await page.locator('input[type=text]').first().fill('Canillo');
         await page.waitForTimeout(1500);
         assert.ok(external.some(entry => entry.startsWith('https://geocoding.test/api/geocode?')), 'no address search');
