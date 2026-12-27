@@ -1,0 +1,27 @@
+# Only security updates, grouped into as few pull requests as possible. Security updates do not count
+# towards the limit of 0 pull requests, which disables all other updates.
+# The dependencies of GraphHopper itself are updated by upstream.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      actions:
+        applies-to: security-updates
+        patterns:
+          - '*'
+
+  # Test tools, not part of the image
+  - package-ecosystem: npm
+    directory: /docker/test
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      test-tools:
+        applies-to: security-updates
+        patterns:
+          - '*'
