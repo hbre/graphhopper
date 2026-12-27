@@ -92,6 +92,11 @@ for page in /maps/ /maps/pt/ /maps/isochrone/ /maps/map-matching/; do
 done
 grep -qF "config.geocodingApi = \"\"" <<<"$(get "$name" /maps/config.js)" || fail "Geocoding is enabled"
 
+for file in README.md LICENSE.txt NOTICE.md java/THIRD-PARTY.txt maps/THIRD-PARTY.txt \
+  maps/graphhopper-maps/NOTICE.md common/LGPL-3.txt common/EPL-2.0.txt; do
+  "$DOCKER" exec "$name" test -s "/licenses/$file" || fail "/licenses/$file is missing"
+done
+
 "$DOCKER" restart "$name" >/dev/null
 wait_until_ready "$name"
 check_routes "$name"

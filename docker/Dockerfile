@@ -7,6 +7,7 @@
 
 # Overridable for internal registries and mirrors.
 ARG BUILD_IMAGE=maven:3-eclipse-temurin-25-noble
+ARG NODE_IMAGE=node:24-bookworm
 # Not Alpine: the native WebP library, used for elevation from PMTiles, needs glibc.
 ARG BASE_IMAGE=eclipse-temurin:25-jre-noble
 
@@ -22,7 +23,13 @@ RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked \
     if [ -n "$GRAPHHOPPER_VERSION" ]; then \
         mvn -B -ntp -q versions:set -DnewVersion="$GRAPHHOPPER_VERSION" -DgenerateBackupPoms=false; \
     fi; \
-    mvn -B -ntp -pl web -am -DskipTests package; \
+    # The libraries and the list of licenses are only used for the license texts
+    mvn -B -ntp -pl web -am -DskipTests package \
+        org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+        org.codehaus.mojo:license-maven-plugin:2.7.0:add-third-party \
+        -DincludeScope=runtime -DexcludeGroupIds=com.graphhopper '-DoutputDirectory=${project.build.directory}/libraries' \
+        -Dlicense.excludedScopes=test,provided -Dlicense.excludedGroups='^com\.graphhopper$' \
+        '-Dlicense.outputDirectory=${project.build.directory}' -Dlicense.thirdPartyFilename=licenses.txt; \
     mkdir /out; \
     rm -f web/target/original-*.jar; \
     cp web/target/graphhopper-web-*.jar /out/graphhopper.jar
@@ -32,6 +39,27 @@ RUN default-config config-example.yml /out/default
 
 COPY --from=docker --chmod=755 adapt-maps.sh /usr/local/bin/adapt-maps
 RUN adapt-maps /out/graphhopper.jar /out/maps
+
+COPY --from=docker licenses /licenses
+COPY --from=docker --chmod=755 collect-java-licenses.sh /usr/local/bin/collect-java-licenses
+RUN set -eu; \
+    collect-java-licenses web/target/libraries web/target/licenses.txt /licenses/java /out/licenses/java; \
+    cp -R /licenses/README.md /licenses/common /licenses/other /out/licenses/; \
+    for license in Apache-2.0 GPL-2 GPL-3 LGPL-2 LGPL-2.1 LGPL-3; do \
+        cp "/usr/share/common-licenses/$license" "/out/licenses/common/$license.txt"; \
+    done; \
+    cp LICENSE.txt NOTICE.md /out/licenses/; \
+    # The version of the bundle ends with the commit of graphhopper-maps
+    revision=$(grep -A1 '<graphhopper-maps.version>' web-bundle/pom.xml | grep -oE '0\.0\.0-[0-9a-f]+' | cut -d- -f2); \
+    mkdir /out/maps-sources; \
+    curl -fsSL --retry 3 "https://codeload.github.com/graphhopper/graphhopper-maps/tar.gz/$revision" \
+        | tar xz --strip-components 1 -C /out/maps-sources
+
+FROM ${NODE_IMAGE} AS maps-licenses
+COPY --from=build /out/maps-sources /src
+COPY --from=docker licenses/maps /licenses
+COPY --from=docker --chmod=755 collect-maps-licenses.sh /usr/local/bin/collect-maps-licenses
+RUN collect-maps-licenses /src /licenses /out
 
 FROM ${BASE_IMAGE}
 RUN apt-get update \
@@ -45,7 +73,8 @@ WORKDIR /graphhopper
 COPY --from=build /out/graphhopper.jar ./
 COPY --from=build /out/default ./default
 COPY --from=build /out/maps ./maps
-COPY --from=build /src/LICENSE.txt /src/NOTICE.md /licenses/
+COPY --from=build /out/licenses /licenses
+COPY --from=maps-licenses /out /licenses/maps
 COPY --from=docker --chmod=755 entrypoint.sh /usr/local/bin/graphhopper-entrypoint
 
 ENV OSM_FILE=/data/data.osm.pbf \

@@ -76,7 +76,7 @@ All of them are disabled by default. Check the usage policy of a provider before
 | --- | --- | --- |
 | `BASEMAP_URL` | Browser | Background map. Tile URL with `{z}`, `{x}` and `{y}`, or the URL of a MapLibre style |
 | `BASEMAP_TYPE` | | `raster` (default) or `vector` for a MapLibre style |
-| `BASEMAP_ATTRIBUTION` | | Attribution of the background map, may contain HTML |
+| `BASEMAP_ATTRIBUTION` | | Attribution of the background map, may contain HTML. OpenStreetMap is added if it is not mentioned |
 | `BASEMAP_EXTRA_ORIGINS` | Browser | Other origins used by a vector style, separated by spaces |
 | `GEOCODING_URL` | Browser | Address search, compatible with the [geocoding API](https://docs.graphhopper.com/) of GraphHopper, for example a [converter](https://github.com/graphhopper/geocoder-converter) for Photon or Nominatim. Without it, coordinates can be entered |
 | `GEOCODING_API_KEY` | | Key for `GEOCODING_URL`. It is visible to all users |
@@ -155,10 +155,18 @@ docker/test/browser-test.sh graphhopper core/files/andorra.osm.pbf
 
 The first build context is the GraphHopper source, so a checkout of a release tag can be used as well. In this case set `--build-arg GRAPHHOPPER_VERSION=11.1`, because the tags contain a snapshot version. `BUILD_IMAGE` and `BASE_IMAGE` replace the base images.
 
-The build fails if a new version of GraphHopper changes the parts which the image adapts, see [`adapt-maps.sh`](../docker/adapt-maps.sh) and [`default-config.sh`](../docker/default-config.sh).
+The build fails if a new version of GraphHopper changes the parts which the image adapts, see [`adapt-maps.sh`](../docker/adapt-maps.sh) and [`default-config.sh`](../docker/default-config.sh). It also fails if the license text of a library is missing, see [`docker/licenses`](../docker/licenses).
 
 ## License
 
-GraphHopper is licensed under the [Apache License 2.0](../LICENSE.txt), see also the [notice](../NOTICE.md). Both files are in `/licenses` of the image. The Java code is unmodified. In GraphHopper Maps, the list of background maps is replaced and a `Content-Security-Policy` is added. This project is not affiliated with or endorsed by GraphHopper GmbH.
+GraphHopper and the files of this repository are licensed under the [Apache License 2.0](../LICENSE.txt), see also the [notice](../NOTICE.md). The Java code is unmodified. In GraphHopper Maps, the list of background maps is replaced and a `Content-Security-Policy` is added.
 
-The map data is © OpenStreetMap contributors, available under the [Open Database License](https://www.openstreetmap.org/copyright). Keep the attribution visible.
+The images also contain software under other licenses, among them the LGPL, the EPL, and the GPL for Java and Ubuntu. The directory `/licenses` of the image contains all license texts, a list of the libraries, and where to find their source code. [Start with the `README.md`](../docker/licenses/README.md):
+
+```bash
+docker run --rm ghcr.io/hbre/graphhopper:latest cat /licenses/README.md
+```
+
+This project is not affiliated with or endorsed by GraphHopper GmbH.
+
+The map data is © OpenStreetMap contributors, available under the [Open Database License](https://www.openstreetmap.org/copyright). Keep the attribution visible, also in your own applications which use the API.
