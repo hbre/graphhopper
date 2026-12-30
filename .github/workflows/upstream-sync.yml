@@ -27,6 +27,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -90,3 +91,36 @@ jobs:
               --title "Sync upstream $UPSTREAM_BRANCH" \
               --body "$body"
           fi
+
+      # A failed run opens one issue (and only one while it stays open); the next successful run
+      # closes it again. The scheduled Claude check looks for open issues with this label.
+      - name: Open issue about failed sync
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create upstream-sync-failed --color B60205 \
+            --description "Upstream sync job failed" 2>/dev/null || true
+          existing=$(gh issue list --label upstream-sync-failed --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --label upstream-sync-failed \
+              --title "Upstream sync failed" \
+              --body "The scheduled upstream sync failed: $RUN_URL"
+          fi
+
+      - name: Close issue after successful sync
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          for n in $(gh issue list --label upstream-sync-failed --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Sync succeeded again: $RUN_URL"
+          done
